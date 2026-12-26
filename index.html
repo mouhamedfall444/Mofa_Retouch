@@ -91,3 +91,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  const pay=modal.querySelector('.pay');if(pay){pay.innerHTML='<button class="selected" data-method="wave">🌊 Wave Sénégal</button><button data-method="orange">🟠 Orange Money Sénégal</button>';pay.style.gridTemplateColumns='1fr 1fr';pay.querySelectorAll('button').forEach(b=>b.onclick=()=>{pay.querySelectorAll('button').forEach(x=>x.classList.remove('selected'));b.classList.add('selected')})}
 });
 </script>
+<script>document.addEventListener('DOMContentLoaded',()=>{const box=document.querySelector('#cartItems');if(!box)return;new MutationObserver(()=>{const price=box.querySelector('.cart-item div:last-child');if(price&&price.firstChild)price.firstChild.textContent='5 500 FCFA'}).observe(box,{childList:true,subtree:true})});</script>
+<script>document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('img').forEach((img,i)=>{if(i>0)img.loading='lazy';img.decoding='async'});document.querySelectorAll('video').forEach(v=>{v.preload='none';v.loading='lazy'});});</script>
