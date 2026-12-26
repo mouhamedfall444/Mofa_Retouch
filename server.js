@@ -7,8 +7,21 @@ require('dotenv').config();
 const db = require('./db');
 
 const app = express();
+const adminTokens = new Set();
 app.use(express.json({ verify: (req, res, buf) => { if (req.originalUrl === '/api/webhooks/wave') req.rawBody = Buffer.from(buf); } }));
 app.use(express.static(__dirname));
+
+app.post('/api/admin/login', (req,res)=>{
+  const password=String(req.body?.password||'');
+  if(!process.env.ADMIN_PASSWORD || password!==process.env.ADMIN_PASSWORD) return res.status(401).json({error:'Mot de passe incorrect.'});
+  const token=crypto.randomBytes(24).toString('hex');adminTokens.add(token);res.json({token});
+});
+function adminOnly(req,res,next){const token=req.get('Authorization')?.replace('Bearer ','');if(!token||!adminTokens.has(token))return res.status(401).json({error:'Accès administrateur requis.'});next()}
+app.get('/api/admin/summary',adminOnly,(req,res)=>{
+  const stats={customers:db.prepare('SELECT COUNT(*) n FROM customers').get().n,orders:db.prepare("SELECT COUNT(*) n FROM orders WHERE payment_status='paid'").get().n,revenue:db.prepare("SELECT COALESCE(SUM(amount_xof),0) n FROM orders WHERE payment_status='paid'").get().n,downloads:db.prepare('SELECT COUNT(*) n FROM downloads').get().n};
+  const orders=db.prepare(`SELECT o.order_code,o.amount_xof,o.provider,o.payment_status,o.paid_at,c.email,c.phone FROM orders o JOIN customers c ON c.id=o.customer_id ORDER BY o.created_at DESC LIMIT 50`).all();
+  res.json({stats,orders});
+});
 
 function fulfillOrder(orderCode, provider) {
   const order = db.prepare('SELECT * FROM orders WHERE order_code=?').get(orderCode);
@@ -53,12 +66,15 @@ app.get('/api/account', (req, res) => {
 });
 
 app.post('/api/create-payment', async (req, res) => {
-  const { provider, phone, amount, items } = req.body || {};
+  const { provider, phone, amount, items, email } = req.body || {};
   if (!['wave', 'orange'].includes(provider)) return res.status(400).json({ error: 'Moyen de paiement invalide.' });
   if (!/^\+?221\s?(70|71|75|76|77|78)\s?\d{3}\s?\d{2}\s?\d{2}$/.test(String(phone || '').replace(/-/g, ' '))) return res.status(400).json({ error: 'Numéro sénégalais invalide.' });
   if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return res.status(400).json({ error: 'Montant invalide.' });
+  if (!/^\S+@\S+\.\S+$/.test(String(email || '').trim())) return res.status(400).json({ error: 'Email invalide.' });
 
   const orderId = `MOFA-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const customer = db.prepare('INSERT INTO customers(email,phone) VALUES(?,?) ON CONFLICT(email) DO UPDATE SET phone=excluded.phone RETURNING id').get(String(email).trim().toLowerCase(), phone);
+  db.prepare('INSERT INTO orders(order_code,customer_id,provider,amount_xof) VALUES(?,?,?,?)').run(orderId, customer.id, provider, Number(amount));
   // Les appels API réels sont volontairement côté serveur. Ajoutez les clés dans .env.
   if (provider === 'wave' && process.env.WAVE_API_KEY) {
     const response = await fetch('https://api.wave.com/v1/checkout/sessions', {
